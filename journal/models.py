@@ -51,3 +51,26 @@ class Attendance(models.Model):
     updated_at=models.DateTimeField(auto_now=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=['lesson','student'],name='unique_lesson_student'),models.CheckConstraint(condition=models.Q(status__in=['present','absent','excused']),name='valid_attendance_status')]
+
+
+class MarkChange(models.Model):
+    created = models.DateTimeField(auto_now_add=True)
+    actor = models.CharField(max_length=150)
+    lesson_label = models.TextField()
+    student_label = models.TextField()
+    before = models.CharField(max_length=10, choices=Attendance.Status.choices, blank=True)
+    after = models.CharField(max_length=10, choices=Attendance.Status.choices, blank=True)
+
+    @classmethod
+    def record(cls, user, mark, before, after):
+        if before != after:
+            cls.objects.create(
+                actor=user.username, before=before, after=after,
+                lesson_label=f'{mark.lesson.topic} (№{mark.lesson_id})',
+                student_label=f'{mark.student.full_name} (№{mark.student_id})',
+            )
+
+
+def log_lesson_removal(user, lesson):
+    for mark in lesson.marks.select_for_update().select_related('student'):
+        MarkChange.record(user, mark, mark.status, '')

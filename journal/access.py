@@ -17,8 +17,8 @@ def marks(user):
     if is_admin(user): return q
     if user.role=='teacher': return q.filter(lesson__in=lessons(user))
     return q.filter(student__user=user)
-def statistics(user):
-    q=marks(user)
+def statistics(user, queryset=None):
+    q=marks(user) if queryset is None else queryset
     counts={key:q.filter(status=key).count() for key in ['present','absent','excused']}
     total=sum(counts.values())
     return {**counts,'total':total,'percentage':round(counts['present']*100/total,2) if total else None}
