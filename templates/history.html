@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>История изменений посещаемости</h1>
+<a href="{% url 'home' %}">Вернуться в журнал</a>
+<div class="table-scroll">
+<table>
+<thead><tr><th>Дата и время (МСК)</th><th>Автор</th><th>Занятие</th><th>Студент</th><th>Было</th><th>Стало</th></tr></thead>
+<tbody>
+{% for change in page %}
+<tr>
+    <td>{{ change.created|date:"d.m.Y H:i:s" }}</td>
+    <td>{{ change.actor }}</td><td>{{ change.lesson_label }}</td><td>{{ change.student_label }}</td>
+    <td>{{ change.get_before_display|default:"Нет отметки" }}</td>
+    <td>{{ change.get_after_display|default:"Нет отметки" }}</td>
+</tr>
+{% empty %}<tr><td colspan="6">Изменений пока нет.</td></tr>{% endfor %}
+</tbody>
+</table>
+</div>
+{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+Страница {{ page.number }} из {{ page.paginator.num_pages }}
+{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Далее</a>{% endif %}
+{% endblock %}
