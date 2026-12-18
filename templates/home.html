@@ -8,6 +8,21 @@
         Роль: <strong>{{ user.get_role_display }}</strong>.
     </p>
 
+    <form method="get" class="panel">
+        {{ period.non_field_errors }}
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+            {% for field in period %}
+                <label>{{ field.label }} {{ field }} {{ field.errors }}</label>
+            {% endfor %}
+            <button type="submit">Применить</button>
+            <a href="{% url 'home' %}">Сбросить</a>
+            {% if can_edit %}
+                <button type="submit" name="export" value="csv">Скачать отметки CSV</button>
+            {% endif %}
+            {% if admin %}<a href="{% url 'history' %}">История изменений</a>{% endif %}
+        </div>
+    </form>
+
     <div class="cards">
         <div class="card">
             Присутствия
@@ -88,8 +103,7 @@
                 {% empty %}
                     <tr>
                         <td colspan="4">
-                            Нет доступных занятий.
-                            После регистрации администратор назначает учебную группу.
+                            Нет доступных занятий за выбранный период.
                         </td>
                     </tr>
                 {% endfor %}

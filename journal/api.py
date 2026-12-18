@@ -1,3 +1,4 @@
+from .models import MarkChange, log_lesson_removal
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from rest_framework import viewsets, permissions
@@ -52,12 +53,26 @@ class LessonViewSet(AtomicViewSet):
         lesson=self.get_object()
         if lesson.marks.exists() and request.query_params.get('confirm')!='true':
             return Response({'detail':'Занятие содержит отметки. Подтвердите удаление: ?confirm=true'},status=409)
+        log_lesson_removal(request.user, lesson)
         return super().destroy(request,*args,**kwargs)
 class AttendanceViewSet(AtomicViewSet):
     serializer_class=AttendanceSerializer; permission_classes=[JournalPermission]
     def get_queryset(self): return access.marks(self.request.user).order_by('id')
-    def perform_create(self,serializer): serializer.save(marked_by=self.request.user)
-    def perform_update(self,serializer): serializer.save(marked_by=self.request.user)
+    def perform_create(self, serializer):
+        mark = serializer.save(marked_by=self.request.user)
+        MarkChange.record(self.request.user, mark, '', mark.status)
+
+    def perform_update(self, serializer):
+        before = Attendance.objects.select_for_update().get(pk=serializer.instance.pk).status
+        if serializer.validated_data.get('status', before) != before:
+            mark = serializer.save(marked_by=self.request.user)
+            MarkChange.record(self.request.user, mark, before, mark.status)
+
+    def perform_destroy(self, instance):
+        mark = Attendance.objects.select_for_update().get(pk=instance.pk)
+        MarkChange.record(self.request.user, mark, mark.status, '')
+        mark.delete()
+
 @api_view(['GET'])
 def me(request): return Response(UserSerializer(request.user).data)
 @api_view(['GET'])

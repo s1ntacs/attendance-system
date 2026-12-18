@@ -26,3 +26,25 @@ jobs:
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
       - run: python manage.py test
+
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify Compose on an empty database
+        run: |
+          cp .env.example .env
+          sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 32)/;s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
+          docker compose up --build --wait --wait-timeout 150
+          docker compose ps
+          docker compose exec -T -e DEMO_PASSWORD="$(openssl rand -hex 16)" web python manage.py seed_demo
+          curl -fsS http://127.0.0.1:8000/health/ | grep connected
+          curl -fsSL http://127.0.0.1:8000/ | grep -q csrfmiddlewaretoken
+          docker compose down
+          docker compose up --wait --wait-timeout 150
+          docker compose exec -T web python manage.py shell -c "from journal.models import User; assert User.objects.filter(username='teacher').exists()"
+      - if: failure()
+        run: docker compose logs --tail=60
+      - if: always()
+        run: docker compose down

@@ -126,3 +126,59 @@ class JournalTests(TestCase):
         self.client.force_login(self.teacher)
         for path in ['/', '/lessons/new/',f'/lessons/{self.lesson.id}/',f'/lessons/{self.lesson.id}/edit/']:
             self.assertEqual(self.client.get(path).status_code,200)
+
+    def test_inclusive_period(self):
+        self.mark()
+        self.client.force_login(self.teacher)
+        day = timezone.localdate(self.lesson.starts_at)
+        response = self.client.get('/', {'start': day, 'end': day})
+        self.assertContains(response, 'Schema')
+        self.assertEqual(response.context['stats']['total'], 1)
+        response = self.client.get('/', {'start': day + timedelta(days=1)})
+        self.assertNotContains(response, 'Schema')
+        self.assertEqual(response.context['stats']['total'], 0)
+
+    def test_invalid_export_period(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get('/?start=2026-12-10&end=2026-12-01&export=csv')
+        self.assertContains(response, 'Дата начала позже даты окончания')
+
+    def test_export_scope(self):
+        self.mark()
+        Attendance.objects.create(lesson=self.other_lesson, student=self.peer, status='absent', marked_by=self.other)
+        self.client.force_login(self.teacher)
+        result = self.client.get('/?export=csv').content.decode('utf-8-sig')
+        self.assertIn('Schema', result)
+        self.assertNotIn('Foreign', result)
+        self.assertNotIn(b'Schema', self.client.get('/?export=csv&end=2001-01-01').content)
+        self.client.force_login(self.student_user)
+        self.assertEqual(self.client.get('/?export=csv').status_code, 403)
+
+    def test_history_web(self):
+        from .models import MarkChange
+        self.client.force_login(self.teacher)
+        url = f'/lessons/{self.lesson.pk}/'
+        for status in ('present', 'present', 'absent', ''):
+            self.client.post(url, {f'status_{self.student.pk}': status})
+        self.assertEqual(list(MarkChange.objects.order_by('pk').values_list('before', 'after')),
+                         [('', 'present'), ('present', 'absent'), ('absent', '')])
+        self.assertEqual(self.client.get('/history/').status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get('/history/'), 'Schema')
+
+    def test_history_api(self):
+        from .models import MarkChange
+        self.auth(self.teacher)
+        url = '/api/attendance/'
+        result = self.api.post(url, {'lesson': self.lesson.pk, 'student': self.student.pk, 'status': 'present'})
+        self.assertEqual(result.status_code, 201)
+        detail = url + str(result.data['id']) + '/'
+        self.assertEqual(self.api.patch(detail, {'status': 'absent'}).status_code, 200)
+        self.assertEqual(self.api.delete(detail).status_code, 204)
+        self.assertEqual(list(MarkChange.objects.order_by('pk').values_list('after', flat=True)), ['present', 'absent', ''])
+
+    def test_missing_field_keeps_mark(self):
+        self.mark()
+        self.client.force_login(self.teacher)
+        self.client.post(f'/lessons/{self.lesson.pk}/', {})
+        self.assertEqual(Attendance.objects.get().status, 'present')
